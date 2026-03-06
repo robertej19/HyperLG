@@ -1,0 +1,13 @@
+[project]
+name = "hyperlg"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiohttp>=3.13.3",
+    "aiohue>=4.8.1",
+    "python-dotenv>=1.2.2",
+    "rich>=14.3.3",
+    "xled>=0.7.0",
+]
