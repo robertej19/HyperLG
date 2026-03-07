@@ -122,10 +122,12 @@ async def cmd_hue_set_color(args: argparse.Namespace) -> None:
 async def cmd_sync(args: argparse.Namespace) -> None:
     """REST sync loop: capture TV crop → dominant color → set all lights in entertainment area."""
     from hyperlg.capture import (
-        capture_frame,
+        close_camera_session,
+        capture_frame_from_session,
         crop_frame_to_region,
         get_dominant_color,
         load_tv_region,
+        open_camera_session,
     )
 
     bridge_ip, app_key, entertainment_id = _require_sync_env()
@@ -147,13 +149,13 @@ async def cmd_sync(args: argparse.Namespace) -> None:
 
     fps = getattr(args, "fps", 5) or 5
     interval = 1.0 / fps
-    loop = asyncio.get_event_loop()
 
-    print(f"[cyan]Sync running at {fps} Hz (Ctrl+C to stop)[/cyan]\n")
-
+    print("[cyan]Opening camera (one session for whole sync)...[/cyan]")
+    cam = open_camera_session()
     try:
+        print(f"[cyan]Sync running at {fps} Hz (Ctrl+C to stop)[/cyan]\n")
         while True:
-            frame = await loop.run_in_executor(None, capture_frame)
+            frame = capture_frame_from_session(cam)
             if region is not None:
                 frame = crop_frame_to_region(frame, region)
             r, g, b = get_dominant_color(frame)
@@ -175,6 +177,8 @@ async def cmd_sync(args: argparse.Namespace) -> None:
         pass
     except KeyboardInterrupt:
         pass
+    finally:
+        close_camera_session(cam)
     print("\n[dim]Sync stopped.[/dim]")
 
 

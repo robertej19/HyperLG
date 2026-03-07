@@ -45,6 +45,7 @@ def _open_camera():
 def capture_frame() -> "np.ndarray":
     """
     Capture one frame from the camera as RGB numpy array (height, width, 3), uint8.
+    Opens and closes the camera (use session API for a long-running loop like sync).
     """
     cam = _open_camera()
     cam.start()
@@ -56,6 +57,30 @@ def capture_frame() -> "np.ndarray":
     if arr.ndim == 2:
         arr = np.stack([arr, arr, arr], axis=-1)
     return arr
+
+
+def open_camera_session():
+    """
+    Open and start the camera; keep it open for repeated capture_frame_from_session() calls.
+    Call close_camera_session() when done. Use this for sync to avoid "device busy" errors.
+    """
+    cam = _open_camera()
+    cam.start()
+    return cam
+
+
+def capture_frame_from_session(cam) -> "np.ndarray":
+    """Capture one frame from an already-started camera (from open_camera_session())."""
+    arr = cam.capture_array()
+    np = _ensure_numpy()
+    if arr.ndim == 2:
+        arr = np.stack([arr, arr, arr], axis=-1)
+    return arr
+
+
+def close_camera_session(cam) -> None:
+    """Stop the camera opened with open_camera_session()."""
+    cam.stop()
 
 
 def crop_frame_to_region(frame: "np.ndarray", region: TVRegion) -> "np.ndarray":
