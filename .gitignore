@@ -12,3 +12,7 @@ wheels/
 # Local config (secrets)
 .env
 .env.local
+
+# Calibration (device-specific, can re-run)
+calibration_snapshot.jpg
+tv_region.json

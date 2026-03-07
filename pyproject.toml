@@ -10,12 +10,17 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "aiohttp",
+    "numpy",
+    "Pillow",
     "python-dotenv",
     "pydantic",
     "rich",
     "xled",
     "pydantic-settings>=2.13.1",
 ]
+# For capture (calibrate-tv, capture-test) on Raspberry Pi also install:
+#   sudo apt install -y python3-picamera2
+# or: uv pip install picamera2  (may need: sudo apt install -y libcap-dev)
 
 [project.scripts]
 hyperlg = "hyperlg.main:main"

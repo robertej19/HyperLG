@@ -100,6 +100,62 @@ async def cmd_hue_set_color(args: argparse.Namespace) -> None:
     print("[bold green]Done.[/bold green]")
 
 
+def cmd_calibrate_tv_snapshot(_: argparse.Namespace) -> None:
+    """Capture a snapshot so you can define the TV region (run on Pi)."""
+    from hyperlg.capture import capture_calibration_snapshot, CALIBRATION_SNAPSHOT_NAME
+    print("[bold cyan]Capturing calibration snapshot...[/bold cyan]")
+    path = capture_calibration_snapshot()
+    print(f"[green]Saved:[/green] {path}")
+    print("\n[dim]Next: open this image and decide the TV rectangle (normalized 0–1).[/dim]")
+    print("[dim]Then run:[/dim]")
+    print("  [cyan]hyperlg calibrate-tv set --left L --top T --right R --bottom B[/cyan]")
+    print("[dim]Example (TV in center 20–80% horizontal, 15–70% vertical):[/dim]")
+    print("  [cyan]hyperlg calibrate-tv set --left 0.2 --top 0.15 --right 0.8 --bottom 0.7[/cyan]")
+
+
+def cmd_calibrate_tv_set(args: argparse.Namespace) -> None:
+    """Save TV region from normalized coords (after inspecting calibration_snapshot.jpg)."""
+    from hyperlg.capture import save_tv_region, TV_REGION_CONFIG_NAME
+    path = save_tv_region(
+        left=args.left,
+        top=args.top,
+        right=args.right,
+        bottom=args.bottom,
+    )
+    print(f"[green]Saved TV region to[/green] {path}")
+    print(f"[dim]Region: left={args.left} top={args.top} right={args.right} bottom={args.bottom}[/dim]")
+
+
+def cmd_capture_test(args: argparse.Namespace) -> None:
+    """Capture once, crop to TV region, print dominant RGB. Use to verify camera + calibration."""
+    from pathlib import Path
+    from hyperlg.capture import (
+        capture_frame,
+        load_tv_region,
+        crop_frame_to_region,
+        get_dominant_color,
+    )
+    print("[bold cyan]Capturing frame...[/bold cyan]")
+    frame = capture_frame()
+    region = load_tv_region()
+    if region is None:
+        print("[yellow]No tv_region.json found. Run calibrate-tv snapshot then calibrate-tv set.[/yellow]")
+        print("[dim]Using full frame for this run.[/dim]")
+        tv_frame = frame
+    else:
+        tv_frame = crop_frame_to_region(frame, region)
+    r, g, b = get_dominant_color(tv_frame)
+    print(f"[bold green]Dominant RGB:[/bold green] ({r}, {g}, {b})")
+    if args.save_crop:
+        out = Path(args.save_crop)
+        try:
+            from PIL import Image
+            Image.fromarray(tv_frame).save(out, quality=90)
+            print(f"[dim]Cropped TV region saved to {out}[/dim]")
+        except Exception as e:
+            print(f"[red]Could not save crop: {e}[/red]")
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="hyperlg",
@@ -121,6 +177,20 @@ def _parse_args() -> argparse.Namespace:
     p_set.add_argument("--b", type=int, required=True, help="Blue 0–255")
     p_set.add_argument("--name", type=str, default=None, help="Optional: exact light name (default: all lights)")
 
+    # calibrate-tv (sub-subparsers)
+    p_cal = sub.add_parser("calibrate-tv", help="Define TV region for wide-angle camera (one-time)")
+    cal_sub = p_cal.add_subparsers(dest="cal_subcommand", required=True)
+    cal_sub.add_parser("snapshot", help="Capture calibration_snapshot.jpg")
+    p_set_region = cal_sub.add_parser("set", help="Save TV region (normalized 0–1)")
+    p_set_region.add_argument("--left", type=float, required=True)
+    p_set_region.add_argument("--top", type=float, required=True)
+    p_set_region.add_argument("--right", type=float, required=True)
+    p_set_region.add_argument("--bottom", type=float, required=True)
+
+    # capture-test
+    p_cap = sub.add_parser("capture-test", help="Capture once, crop to TV, print dominant RGB")
+    p_cap.add_argument("--save-crop", type=str, default=None, help="Optional: save cropped TV image to path")
+
     return parser.parse_args()
 
 
@@ -136,12 +206,27 @@ async def _main_async() -> None:
         print("First time: run [bold]hyperlg hue-discover[/bold], then use scripts/bootstrap_hue_entertainment.py to create .env.")
         return
 
-    handlers = {
+    # Sync handlers (capture runs in main thread)
+    sync_handlers = {
+        "calibrate-tv": None,  # handled by cal_subcommand
+        "capture-test": cmd_capture_test,
+    }
+    if args.command == "calibrate-tv":
+        if args.cal_subcommand == "snapshot":
+            cmd_calibrate_tv_snapshot(args)
+        elif args.cal_subcommand == "set":
+            cmd_calibrate_tv_set(args)
+        return
+    if args.command in sync_handlers and sync_handlers[args.command] is not None:
+        sync_handlers[args.command](args)
+        return
+
+    async_handlers = {
         "hue-discover": cmd_hue_discover,
         "hue-areas": cmd_hue_areas,
         "hue-set-color": cmd_hue_set_color,
     }
-    handler = handlers.get(args.command)
+    handler = async_handlers.get(args.command)
     if handler:
         await handler(args)
     else:

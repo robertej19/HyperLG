@@ -58,10 +58,53 @@ uv run hyperlg hue-set-color --r 0 --g 100 --b 200 --name "Left Lamp"  # one lig
 - `scripts/test_hue_entertainment_areas.py` — List entertainment areas.
 - `scripts/test_hue_set_color.py` — Set lights by RGB (alternative to `hyperlg hue-set-color`).
 
+**Zone used for color sync:** the **TVZ** entertainment configuration (7 lights, 13 channels, with locations). Set `HUE_ENTERTAINMENT_ID` in `.env` to its id, e.g. `ff9d04fd-8192-4656-ab10-211c498d4799` (bootstrap writes this when you choose TVZ).
+
+## Checkpoint 2: Camera + TV region + dominant color
+
+The camera is **wide-angle**, so the frame includes more than the TV. We define the **TV region once** (static camera); if the camera is bumped, re-run calibration.
+
+**On the Pi** (camera attached). Install the camera stack first:
+
+```bash
+sudo apt install -y python3-picamera2
+```
+
+If you use a venv (e.g. `uv`), install picamera2 into it: `uv pip install picamera2` (on Pi you may need `sudo apt install -y libcap-dev` first).
+
+### 1. Capture a calibration snapshot
+
+```bash
+uv run hyperlg calibrate-tv snapshot
+```
+
+This saves `calibration_snapshot.jpg` in the project directory. Open it (on the Pi or copy to another machine) and note roughly where the TV sits in the frame.
+
+### 2. Set the TV region (normalized 0–1)
+
+Coordinates are fractions of the frame: **left**, **top**, **right**, **bottom** (0 = left/top edge, 1 = right/bottom edge). Example: if the TV fills the center 20–80% horizontally and 15–70% vertically:
+
+```bash
+uv run hyperlg calibrate-tv set --left 0.2 --top 0.15 --right 0.8 --bottom 0.7
+```
+
+This writes `tv_region.json`. You only need to re-run if the camera moves.
+
+### 3. Test capture and dominant color
+
+```bash
+uv run hyperlg capture-test
+```
+
+Prints the dominant RGB from the cropped TV area. Optionally save the cropped image to verify the region:
+
+```bash
+uv run hyperlg capture-test --save-crop tv_crop.jpg
+```
+
 ## Next checkpoints (planned)
 
-- **Checkpoint 2:** Camera capture + dominant/edge color extraction (test on Pi).
-- **Checkpoint 3:** Hue Entertainment streaming (start/stop + send colors).
+- **Checkpoint 3:** Hue Entertainment streaming (start/stop + send colors to TVZ).
 - **Checkpoint 4:** Main sync loop (camera → colors → Hue; optional Twinkly later).
 
 ## `.env` reference

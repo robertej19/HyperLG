@@ -130,6 +130,9 @@ async def register_app_for_entertainment(
     raise RuntimeError(f"Unexpected Hue registration response: {data!r}")
 
 
+# Sync target: TVZ entertainment zone (7 lights, 13 channels, has_locations). Id from HUE_ENTERTAINMENT_ID in .env.
+
+
 async def fetch_entertainment_areas(
     bridge_ip: str,
     app_key: str,
