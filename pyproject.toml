@@ -1,3 +1,7 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "hyperlg"
 version = "0.1.0"
@@ -15,3 +19,6 @@ dependencies = [
 
 [project.scripts]
 hyperlg = "hyperlg.main:main"
+
+[tool.uv]
+package = true

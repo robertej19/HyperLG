@@ -1,0 +1,157 @@
+"""
+HyperLG CLI — discovery, entertainment areas, and manual color test.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+from rich import print
+from rich.console import Console
+from rich.table import Table
+
+from hyperlg import __version__
+from hyperlg.discovery.hue import (
+    discover_hue_bridges,
+    fetch_entertainment_areas,
+    fetch_lights,
+    set_light_color,
+    summarize_entertainment_area,
+)
+
+
+def _load_env() -> None:
+    load_dotenv(Path.cwd() / ".env")
+
+
+def _require_hue_env() -> tuple[str, str]:
+    _load_env()
+    bridge_ip = os.getenv("HUE_BRIDGE_IP")
+    app_key = os.getenv("HUE_APP_KEY")
+    if not bridge_ip:
+        print("[bold red]Missing HUE_BRIDGE_IP in .env[/bold red]")
+        sys.exit(1)
+    if not app_key:
+        print("[bold red]Missing HUE_APP_KEY in .env[/bold red]")
+        sys.exit(1)
+    return bridge_ip, app_key
+
+
+async def cmd_hue_discover(_: argparse.Namespace) -> None:
+    """Discover Hue bridges on the network."""
+    print("[bold cyan]Discovering Hue bridges...[/bold cyan]\n")
+    bridges = await discover_hue_bridges()
+    if not bridges:
+        print("[yellow]No Hue bridges found.[/yellow]")
+        return
+    table = Table(title="Hue bridges")
+    table.add_column("IP", style="cyan")
+    table.add_column("Bridge ID", style="dim")
+    table.add_column("Name", style="green")
+    for b in bridges:
+        table.add_row(b.ip, b.bridge_id or "—", b.name or "—")
+    Console().print(table)
+    print("\n[dim]Add HUE_BRIDGE_IP and HUE_APP_KEY to .env (use scripts/pair_hue.py or bootstrap_hue_entertainment.py).[/dim]")
+
+
+async def cmd_hue_areas(_: argparse.Namespace) -> None:
+    """List Hue entertainment areas (requires .env)."""
+    bridge_ip, app_key = _require_hue_env()
+    print(f"[cyan]Fetching entertainment areas from {bridge_ip}...[/cyan]\n")
+    areas = await fetch_entertainment_areas(bridge_ip=bridge_ip, app_key=app_key)
+    if not areas:
+        print("[yellow]No entertainment areas found. Create one in the Hue app.[/yellow]")
+        return
+    for area in areas:
+        info = summarize_entertainment_area(area)
+        print("[bold green]" + str(info.get("name", "?")) + "[/bold green]")
+        for k, v in info.items():
+            if k != "name":
+                print(f"  [dim]{k}:[/dim] {v}")
+        print()
+
+
+async def cmd_hue_set_color(args: argparse.Namespace) -> None:
+    """Set all (or one) Hue light(s) to an RGB color (requires .env)."""
+    bridge_ip, app_key = _require_hue_env()
+    lights = await fetch_lights(bridge_ip=bridge_ip, app_key=app_key)
+    if not lights:
+        print("[yellow]No Hue lights found.[/yellow]")
+        return
+    if args.name:
+        lights = [l for l in lights if l.get("metadata", {}).get("name") == args.name]
+        if not lights:
+            print(f"[red]No light named '{args.name}'.[/red]")
+            sys.exit(1)
+    r, g, b = args.r, args.g, args.b
+    print(f"[cyan]Setting {len(lights)} light(s) to RGB({r}, {g}, {b})...[/cyan]")
+    for light in lights:
+        await set_light_color(
+            bridge_ip=bridge_ip,
+            app_key=app_key,
+            light_id=light["id"],
+            r=r, g=g, b=b,
+        )
+        print(f"  [green]✓[/green] {light.get('metadata', {}).get('name', light['id'])}")
+    print("[bold green]Done.[/bold green]")
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="hyperlg",
+        description="HyperLG — ambient lighting for Hue (and later Twinkly) from Pi camera.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command", help="Commands")
+
+    # hue discover
+    sub.add_parser("hue-discover", help="Discover Hue bridges on the network")
+
+    # hue areas
+    sub.add_parser("hue-areas", help="List Hue entertainment areas (needs .env)")
+
+    # hue set-color
+    p_set = sub.add_parser("hue-set-color", help="Set light(s) to RGB (needs .env)")
+    p_set.add_argument("--r", type=int, required=True, help="Red 0–255")
+    p_set.add_argument("--g", type=int, required=True, help="Green 0–255")
+    p_set.add_argument("--b", type=int, required=True, help="Blue 0–255")
+    p_set.add_argument("--name", type=str, default=None, help="Optional: exact light name (default: all lights)")
+
+    return parser.parse_args()
+
+
+async def _main_async() -> None:
+    args = _parse_args()
+    if not args.command:
+        # No subcommand: show help and suggest first steps
+        print("[bold]HyperLG[/bold] — Pi camera → Hue (and later Twinkly) ambient sync\n")
+        print("Commands:")
+        print("  [cyan]hyperlg hue-discover[/cyan]   Find your Hue bridge (no .env needed)")
+        print("  [cyan]hyperlg hue-areas[/cyan]     List entertainment areas (needs HUE_* in .env)")
+        print("  [cyan]hyperlg hue-set-color --r 255 --g 0 --b 0[/cyan]   Test: set lights to red\n")
+        print("First time: run [bold]hyperlg hue-discover[/bold], then use scripts/bootstrap_hue_entertainment.py to create .env.")
+        return
+
+    handlers = {
+        "hue-discover": cmd_hue_discover,
+        "hue-areas": cmd_hue_areas,
+        "hue-set-color": cmd_hue_set_color,
+    }
+    handler = handlers.get(args.command)
+    if handler:
+        await handler(args)
+    else:
+        print(f"[red]Unknown command: {args.command}[/red]")
+        sys.exit(1)
+
+
+def main() -> None:
+    asyncio.run(_main_async())
+
+
+if __name__ == "__main__":
+    main()
