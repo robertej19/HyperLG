@@ -64,13 +64,24 @@ uv run hyperlg hue-set-color --r 0 --g 100 --b 200 --name "Left Lamp"  # one lig
 
 The camera is **wide-angle**, so the frame includes more than the TV. We define the **TV region once** (static camera); if the camera is bumped, re-run calibration.
 
-**On the Pi** (camera attached). Install the camera stack first:
+**On the Pi** (camera attached). The camera stack (`picamera2` + `libcamera`) is provided by the **system**, not PyPI. So you must use a venv that can see system packages:
 
-```bash
-sudo apt install -y python3-picamera2
-```
+1. Install the system camera stack:
+   ```bash
+   sudo apt install -y python3-picamera2
+   ```
+2. Create (or recreate) the venv **with system site-packages** so it can see that stack:
+   ```bash
+   deactivate
+   rm -rf .venv
+   uv venv --system-site-packages
+   uv sync
+   ```
+   (The project pins `numpy<2` so the venv’s numpy matches the system `simplejpeg` used by picamera2.)
 
-If you use a venv (e.g. `uv`), install picamera2 into it: `uv pip install picamera2` (on Pi you may need `sudo apt install -y libcap-dev` first).
+3. Do **not** run `uv pip install picamera2` — the venv will use the system `picamera2` and `libcamera`.
+
+If you already have a normal venv and get `ModuleNotFoundError: No module named 'libcamera'`, recreate the venv with the steps above.
 
 ### 1. Capture a calibration snapshot
 

@@ -21,8 +21,20 @@ def _open_camera():
     try:
         from picamera2 import Picamera2
     except ImportError as e:
+        msg = str(e).lower()
+        if "libcamera" in msg:
+            raise RuntimeError(
+                "picamera2 needs the system libcamera stack, which isn't visible inside a normal venv. "
+                "On Raspberry Pi: recreate the venv with system site-packages, then use system picamera2:\n"
+                "  deactivate\n"
+                "  uv venv --system-site-packages\n"
+                "  uv sync\n"
+                "  sudo apt install -y python3-picamera2\n"
+                "Then run hyperlg again (do not uv pip install picamera2)."
+            ) from e
         raise RuntimeError(
-            "picamera2 is required for capture. On Raspberry Pi: sudo apt install -y python3-picamera2"
+            "picamera2 is required for capture. On Pi use a venv with --system-site-packages and "
+            "sudo apt install -y python3-picamera2 (see README)."
         ) from e
     cam = Picamera2()
     config = cam.create_preview_configuration(main={"format": "RGB888"})

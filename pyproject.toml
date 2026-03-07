@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "aiohttp",
-    "numpy",
+    "numpy>=1.20,<2",
     "Pillow",
     "python-dotenv",
     "pydantic",
