@@ -113,10 +113,24 @@ Prints the dominant RGB from the cropped TV area. Optionally save the cropped im
 uv run hyperlg capture-test --save-crop tv_crop.jpg
 ```
 
-## Next checkpoints (planned)
+## REST sync (camera → lights)
 
-- **Checkpoint 3:** Hue Entertainment streaming (start/stop + send colors to TVZ).
-- **Checkpoint 4:** Main sync loop (camera → colors → Hue; optional Twinkly later).
+With the TV region calibrated and `.env` set (including `HUE_ENTERTAINMENT_ID`), run the sync loop on the Pi:
+
+```bash
+hyperlg sync
+```
+
+This captures frames at the configured rate, crops to the TV region, computes the dominant color, and updates all lights in the entertainment area in parallel. Press **Ctrl+C** to stop.
+
+- **`--fps`** — Updates per second (default: 5). Example: `hyperlg sync --fps 8`.
+
+Latency is typically a few hundred ms (capture + network + light ramp). For lower latency later, a DTLS entertainment stream can be added.
+
+## Next (optional)
+
+- **DTLS entertainment streaming** — Lower latency sync via the Hue Entertainment protocol.
+- **Twinkly** — Add Twinkly lights to the same sync.
 
 ## `.env` reference
 

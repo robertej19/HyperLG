@@ -171,6 +171,36 @@ def summarize_entertainment_area(area: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def fetch_entertainment_light_ids(
+    bridge_ip: str,
+    app_key: str,
+    entertainment_id: str,
+    timeout_seconds: float = 5.0,
+) -> list[str]:
+    """
+    Return the list of light resource IDs (rids) in the given entertainment configuration.
+    Use these with set_light_color to drive the zone via REST.
+    """
+    areas = await fetch_entertainment_areas(
+        bridge_ip=bridge_ip,
+        app_key=app_key,
+        timeout_seconds=timeout_seconds,
+    )
+    for area in areas:
+        if area.get("id") == entertainment_id:
+            light_services = area.get("light_services") or []
+            ids: list[str] = []
+            for svc in light_services:
+                if not isinstance(svc, dict):
+                    continue
+                target = svc.get("target") or svc
+                rid = target.get("rid") if isinstance(target, dict) else None
+                if rid:
+                    ids.append(rid)
+            return ids
+    raise RuntimeError(f"No entertainment configuration with id {entertainment_id!r}")
+
+
 async def start_entertainment_area(
     bridge_ip: str,
     app_key: str,

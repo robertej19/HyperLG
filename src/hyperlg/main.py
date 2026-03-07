@@ -18,6 +18,7 @@ from hyperlg import __version__
 from hyperlg.discovery.hue import (
     discover_hue_bridges,
     fetch_entertainment_areas,
+    fetch_entertainment_light_ids,
     fetch_lights,
     set_light_color,
     summarize_entertainment_area,
@@ -39,6 +40,24 @@ def _require_hue_env() -> tuple[str, str]:
         print("[bold red]Missing HUE_APP_KEY in .env[/bold red]")
         sys.exit(1)
     return bridge_ip, app_key
+
+
+def _require_sync_env() -> tuple[str, str, str]:
+    """Return (bridge_ip, app_key, entertainment_id) for sync. Exits if env incomplete."""
+    _load_env()
+    bridge_ip = os.getenv("HUE_BRIDGE_IP")
+    app_key = os.getenv("HUE_APP_KEY")
+    entertainment_id = os.getenv("HUE_ENTERTAINMENT_ID")
+    if not bridge_ip:
+        print("[bold red]Missing HUE_BRIDGE_IP in .env[/bold red]")
+        sys.exit(1)
+    if not app_key:
+        print("[bold red]Missing HUE_APP_KEY in .env[/bold red]")
+        sys.exit(1)
+    if not entertainment_id:
+        print("[bold red]Missing HUE_ENTERTAINMENT_ID in .env[/bold red]")
+        sys.exit(1)
+    return bridge_ip, app_key, entertainment_id
 
 
 async def cmd_hue_discover(_: argparse.Namespace) -> None:
@@ -98,6 +117,65 @@ async def cmd_hue_set_color(args: argparse.Namespace) -> None:
         )
         print(f"  [green]✓[/green] {light.get('metadata', {}).get('name', light['id'])}")
     print("[bold green]Done.[/bold green]")
+
+
+async def cmd_sync(args: argparse.Namespace) -> None:
+    """REST sync loop: capture TV crop → dominant color → set all lights in entertainment area."""
+    from hyperlg.capture import (
+        capture_frame,
+        crop_frame_to_region,
+        get_dominant_color,
+        load_tv_region,
+    )
+
+    bridge_ip, app_key, entertainment_id = _require_sync_env()
+
+    print("[cyan]Resolving entertainment area lights...[/cyan]")
+    light_ids = await fetch_entertainment_light_ids(
+        bridge_ip=bridge_ip,
+        app_key=app_key,
+        entertainment_id=entertainment_id,
+    )
+    if not light_ids:
+        print("[bold red]No lights in that entertainment area.[/bold red]")
+        sys.exit(1)
+    print(f"[green]Using {len(light_ids)} light(s)[/green]")
+
+    region = load_tv_region()
+    if region is None:
+        print("[yellow]No tv_region.json — using full frame.[/yellow]")
+
+    fps = getattr(args, "fps", 5) or 5
+    interval = 1.0 / fps
+    loop = asyncio.get_event_loop()
+
+    print(f"[cyan]Sync running at {fps} Hz (Ctrl+C to stop)[/cyan]\n")
+
+    try:
+        while True:
+            frame = await loop.run_in_executor(None, capture_frame)
+            if region is not None:
+                frame = crop_frame_to_region(frame, region)
+            r, g, b = get_dominant_color(frame)
+            await asyncio.gather(
+                *[
+                    set_light_color(
+                        bridge_ip=bridge_ip,
+                        app_key=app_key,
+                        light_id=lid,
+                        r=r,
+                        g=g,
+                        b=b,
+                    )
+                    for lid in light_ids
+                ]
+            )
+            await asyncio.sleep(interval)
+    except asyncio.CancelledError:
+        pass
+    except KeyboardInterrupt:
+        pass
+    print("\n[dim]Sync stopped.[/dim]")
 
 
 def cmd_calibrate_tv_snapshot(_: argparse.Namespace) -> None:
@@ -191,6 +269,10 @@ def _parse_args() -> argparse.Namespace:
     p_cap = sub.add_parser("capture-test", help="Capture once, crop to TV, print dominant RGB")
     p_cap.add_argument("--save-crop", type=str, default=None, help="Optional: save cropped TV image to path")
 
+    # sync (REST loop)
+    p_sync = sub.add_parser("sync", help="Run REST sync: camera → TV crop → dominant color → Hue lights")
+    p_sync.add_argument("--fps", type=float, default=5.0, help="Updates per second (default: 5)")
+
     return parser.parse_args()
 
 
@@ -202,7 +284,8 @@ async def _main_async() -> None:
         print("Commands:")
         print("  [cyan]hyperlg hue-discover[/cyan]   Find your Hue bridge (no .env needed)")
         print("  [cyan]hyperlg hue-areas[/cyan]     List entertainment areas (needs HUE_* in .env)")
-        print("  [cyan]hyperlg hue-set-color --r 255 --g 0 --b 0[/cyan]   Test: set lights to red\n")
+        print("  [cyan]hyperlg hue-set-color --r 255 --g 0 --b 0[/cyan]   Test: set lights to red")
+        print("  [cyan]hyperlg sync[/cyan]   Run REST sync (camera → lights)\n")
         print("First time: run [bold]hyperlg hue-discover[/bold], then use scripts/bootstrap_hue_entertainment.py to create .env.")
         return
 
@@ -225,6 +308,7 @@ async def _main_async() -> None:
         "hue-discover": cmd_hue_discover,
         "hue-areas": cmd_hue_areas,
         "hue-set-color": cmd_hue_set_color,
+        "sync": cmd_sync,
     }
     handler = async_handlers.get(args.command)
     if handler:
